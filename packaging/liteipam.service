@@ -1,0 +1,22 @@
+[Unit]
+Description=LiteIPAM HTTP API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=liteipam
+Group=liteipam
+Environment=LITEIPAM_CONFIG=/etc/liteipam/liteipam.conf
+ExecStart=/usr/bin/liteipam serve
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/liteipam
+ReadOnlyPaths=/etc/liteipam
+
+[Install]
+WantedBy=multi-user.target
