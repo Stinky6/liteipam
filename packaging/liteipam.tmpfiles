@@ -1,4 +1,4 @@
 d /var/lib/liteipam 0750 liteipam liteipam -
 d /etc/liteipam 0750 root liteipam -
+d /etc/liteipam/tls 0750 root liteipam -
 f /etc/liteipam/api-token 0640 root liteipam -
-

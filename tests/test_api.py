@@ -61,6 +61,15 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(payload["ip"], "10.9.0.1")
         self.assertEqual(payload["hostname"], "app01")
 
+    def test_allocate_next_subnet(self) -> None:
+        payload = self.request(
+            "/v1/subnets/next",
+            method="POST",
+            body={"name": "branch-a", "parent_cidr": "10.20.0.0/24", "prefix": 26},
+        )
+        self.assertEqual(payload["cidr"], "10.20.0.0/26")
+        self.assertEqual(payload["parent_cidr"], "10.20.0.0/24")
+
     def test_bad_token_rejected(self) -> None:
         request = Request(
             self.base_url + "/v1/subnets",

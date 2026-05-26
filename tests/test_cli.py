@@ -40,6 +40,41 @@ class CliTests(unittest.TestCase):
         self.assertEqual(payload["ip"], "10.0.2.1")
         self.assertEqual(payload["hostname"], "app01")
 
+    def test_allocate_next_subnet_from_parent(self) -> None:
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            code = self.run_cli(
+                "subnet",
+                "allocate",
+                "branch-a",
+                "10.10.0.0/24",
+                "--prefix",
+                "26",
+                "--json",
+            )
+        self.assertEqual(code, 0)
+        payload = json.loads(stdout.getvalue())
+        self.assertEqual(payload["cidr"], "10.10.0.0/26")
+
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            code = self.run_cli(
+                "subnet",
+                "allocate",
+                "branch-b",
+                "10.10.0.0/24",
+                "--prefix",
+                "26",
+                "--json",
+            )
+        self.assertEqual(code, 0)
+        payload = json.loads(stdout.getvalue())
+        self.assertEqual(payload["cidr"], "10.10.0.64/26")
+
+    def test_overlapping_subnet_fails(self) -> None:
+        self.assertEqual(self.run_cli("subnet", "add", "prod", "10.0.8.0/24"), 0)
+        self.assertEqual(self.run_cli("subnet", "add", "other", "10.0.8.0/25"), 3)
+
     def test_reuse_existing_allocation(self) -> None:
         self.assertEqual(self.run_cli("subnet", "add", "prod", "10.0.3.0/29"), 0)
         self.assertEqual(
@@ -88,6 +123,13 @@ class CliTests(unittest.TestCase):
         self.assertEqual(code, 0)
         payload = json.loads(stdout.getvalue())
         self.assertEqual(payload["ip"], "10.0.5.2")
+
+    def test_serve_requires_tls_files(self) -> None:
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            code = self.run_cli("serve", "--token", "test-token")
+        self.assertEqual(code, 2)
+        self.assertIn("HTTPS is required", stderr.getvalue())
 
 
 if __name__ == "__main__":

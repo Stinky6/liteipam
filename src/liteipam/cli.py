@@ -58,6 +58,14 @@ def build_parser() -> argparse.ArgumentParser:
     subnet_add.add_argument("--description", default="")
     subnet_add.add_argument("--json", action="store_true")
     subnet_add.set_defaults(handler=cmd_subnet_add)
+    subnet_allocate = subnet_sub.add_parser("allocate", help="Create the next available child subnet")
+    subnet_allocate.add_argument("name")
+    subnet_allocate.add_argument("parent_cidr")
+    subnet_allocate.add_argument("--prefix", type=int, required=True)
+    subnet_allocate.add_argument("--description", default="")
+    subnet_allocate.add_argument("--actor", default="")
+    subnet_allocate.add_argument("--json", action="store_true")
+    subnet_allocate.set_defaults(handler=cmd_subnet_allocate)
 
     allocate = subparsers.add_parser("allocate", help="Allocate the next available IP")
     add_allocation_args(allocate)
@@ -111,10 +119,12 @@ def build_parser() -> argparse.ArgumentParser:
     import_csv.add_argument("--json", action="store_true")
     import_csv.set_defaults(handler=cmd_import_csv)
 
-    serve_parser = subparsers.add_parser("serve", help="Run the optional HTTP API server")
+    serve_parser = subparsers.add_parser("serve", help="Run the optional HTTPS API server")
     serve_parser.add_argument("--host")
     serve_parser.add_argument("--port", type=int)
     serve_parser.add_argument("--token")
+    serve_parser.add_argument("--cert-file", help="TLS certificate chain file for HTTPS")
+    serve_parser.add_argument("--key-file", help="TLS private key file for HTTPS")
     serve_parser.set_defaults(handler=cmd_serve)
 
     return parser
@@ -130,6 +140,10 @@ def apply_config(args: argparse.Namespace, config: Any) -> None:
             args.port = config.api_port
         if args.token is None:
             args.token = config.api_token
+        if args.cert_file is None:
+            args.cert_file = config.api_cert_file
+        if args.key_file is None:
+            args.key_file = config.api_key_file
 
 
 def add_metadata_args(parser: argparse.ArgumentParser) -> None:
@@ -165,6 +179,11 @@ def cmd_init(args: argparse.Namespace, store: IpamStore) -> dict[str, str]:
 def cmd_subnet_add(args: argparse.Namespace, store: IpamStore) -> dict[str, Any]:
     store.init()
     return store.add_subnet(args.name, args.cidr, args.description)
+
+
+def cmd_subnet_allocate(args: argparse.Namespace, store: IpamStore) -> dict[str, Any]:
+    store.init()
+    return store.allocate_subnet(args.name, args.parent_cidr, args.prefix, args.description, args.actor)
 
 
 def cmd_allocate(args: argparse.Namespace, store: IpamStore) -> dict[str, Any]:
@@ -224,7 +243,9 @@ def cmd_import_csv(args: argparse.Namespace, store: IpamStore) -> dict[str, Any]
 def cmd_serve(args: argparse.Namespace, store: IpamStore) -> None:
     if not args.token:
         raise IpamError("API token is required; set LITEIPAM_API_TOKEN or pass --token")
-    serve(store, args.host, args.port, args.token)
+    if not args.cert_file or not args.key_file:
+        raise IpamError("HTTPS is required; set cert_file and key_file or pass --cert-file and --key-file")
+    serve(store, args.host, args.port, args.token, args.cert_file, args.key_file)
     return None
 
 

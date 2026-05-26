@@ -16,7 +16,7 @@ Requires(pre):  shadow-utils
 %{?systemd_requires}
 
 %description
-LiteIPAM is a lightweight command-line IPAM with an optional HTTP API,
+LiteIPAM is a lightweight command-line IPAM with an optional HTTPS API,
 SQLite storage, CSV import, and JSON output for automation tools.
 
 %prep
@@ -34,6 +34,7 @@ install -Dpm 0644 packaging/liteipam.sysusers %{buildroot}%{_sysusersdir}/liteip
 install -Dpm 0644 packaging/liteipam.tmpfiles %{buildroot}%{_tmpfilesdir}/liteipam.conf
 install -dpm 0750 %{buildroot}%{_sharedstatedir}/liteipam
 install -dpm 0750 %{buildroot}%{_sysconfdir}/liteipam
+install -dpm 0750 %{buildroot}%{_sysconfdir}/liteipam/tls
 touch %{buildroot}%{_sysconfdir}/liteipam/api-token
 chmod 0640 %{buildroot}%{_sysconfdir}/liteipam/api-token
 
@@ -63,6 +64,7 @@ exit 0
 %{_sysusersdir}/liteipam.conf
 %{_tmpfilesdir}/liteipam.conf
 %dir %attr(0750,root,liteipam) %{_sysconfdir}/liteipam
+%dir %attr(0750,root,liteipam) %{_sysconfdir}/liteipam/tls
 %config(noreplace) %attr(0640,root,liteipam) %{_sysconfdir}/liteipam/liteipam.conf
 %config(noreplace) %attr(0640,root,liteipam) %{_sysconfdir}/liteipam/api-token
 %dir %attr(0750,liteipam,liteipam) %{_sharedstatedir}/liteipam

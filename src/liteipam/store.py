@@ -108,9 +108,9 @@ class IpamStore:
 
     def add_subnet(self, name: str, cidr: str, description: str = "", actor: str = "") -> dict[str, Any]:
         network = self._network(cidr)
-        if not name or any(ch.isspace() for ch in name):
-            raise IpamError("subnet name is required and cannot contain whitespace")
+        self._validate_subnet_name(name)
         with self._locked(), self._connect() as conn:
+            self._ensure_no_overlapping_subnet(conn, network)
             try:
                 conn.execute(
                     "INSERT INTO subnets (name, cidr, description, created_at) VALUES (?, ?, ?, ?)",
@@ -121,6 +121,40 @@ class IpamStore:
             subnet = self.get_subnet(name, conn)
             self._audit(conn, "subnet.add", actor, {"name": name, "cidr": str(network)})
             return self._subnet_dict(subnet)
+
+    def allocate_subnet(
+        self,
+        name: str,
+        parent_cidr: str,
+        prefix: int,
+        description: str = "",
+        actor: str = "",
+    ) -> dict[str, Any]:
+        self._validate_subnet_name(name)
+        parent = self._network(parent_cidr)
+        if prefix < parent.prefixlen or prefix > parent.max_prefixlen:
+            raise IpamError(f"prefix must be between {parent.prefixlen} and {parent.max_prefixlen}")
+        with self._locked(), self._connect() as conn:
+            existing = [
+                self._network(row["cidr"])
+                for row in conn.execute("SELECT cidr FROM subnets")
+            ]
+            for candidate in parent.subnets(new_prefix=prefix):
+                if not any(candidate.version == subnet.version and candidate.overlaps(subnet) for subnet in existing):
+                    try:
+                        conn.execute(
+                            "INSERT INTO subnets (name, cidr, description, created_at) VALUES (?, ?, ?, ?)",
+                            (name, str(candidate), description, utcnow()),
+                        )
+                    except sqlite3.IntegrityError as exc:
+                        raise ConflictError(f"subnet already exists: {name} or {candidate}") from exc
+                    subnet = self.get_subnet(name, conn)
+                    result = self._subnet_dict(subnet)
+                    result["parent_cidr"] = str(parent)
+                    result["prefix"] = prefix
+                    self._audit(conn, "subnet.allocate", actor, result)
+                    return result
+        raise ConflictError(f"no available /{prefix} subnets in parent: {parent}")
 
     def list_subnets(self) -> list[dict[str, Any]]:
         with self._connect() as conn:
@@ -374,6 +408,8 @@ class IpamStore:
             raise NotFoundError(f"subnet not found and no cidr provided: {name}")
         network = self._network(row["cidr"])
         if not summary["dry_run"]:
+            self._ensure_no_overlapping_subnet(conn, network)
+        if not summary["dry_run"]:
             conn.execute(
                 "INSERT INTO subnets (name, cidr, description, created_at) VALUES (?, ?, ?, ?)",
                 (name, str(network), row.get("subnet_description", ""), utcnow()),
@@ -508,6 +544,20 @@ class IpamStore:
 
     def _default_actor(self) -> str:
         return os.environ.get("USER") or os.environ.get("USERNAME") or "unknown"
+
+    def _validate_subnet_name(self, name: str) -> None:
+        if not name or any(ch.isspace() for ch in name):
+            raise IpamError("subnet name is required and cannot contain whitespace")
+
+    def _ensure_no_overlapping_subnet(
+        self,
+        conn: sqlite3.Connection,
+        network: ipaddress.IPv4Network | ipaddress.IPv6Network,
+    ) -> None:
+        for row in conn.execute("SELECT name, cidr FROM subnets"):
+            existing = self._network(row["cidr"])
+            if existing.version == network.version and existing.overlaps(network):
+                raise ConflictError(f"subnet overlaps existing subnet {row['name']}: {existing}")
 
     def _subnet_dict(self, subnet: Subnet) -> dict[str, Any]:
         return {

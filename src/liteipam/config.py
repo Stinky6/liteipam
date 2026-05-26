@@ -19,6 +19,8 @@ class AppConfig:
     api_host: str
     api_port: int
     api_token: str
+    api_cert_file: str
+    api_key_file: str
 
 
 def load_config(path: str | None) -> AppConfig:
@@ -30,13 +32,17 @@ def load_config(path: str | None) -> AppConfig:
 
     db = _value(parser, "database", "path", DEFAULT_DB)
     api_host = _value(parser, "api", "host", "127.0.0.1")
-    api_port = _int_value(parser, "api", "port", 8080)
+    api_port = _int_value(parser, "api", "port", 8443)
     api_token = _token_value(parser)
+    api_cert_file = _value(parser, "api", "cert_file", "")
+    api_key_file = _value(parser, "api", "key_file", "")
 
     db = os.environ.get("LITEIPAM_DB", db)
     api_host = os.environ.get("LITEIPAM_API_HOST", api_host)
     api_port = _int_env("LITEIPAM_API_PORT", api_port)
     api_token = os.environ.get("LITEIPAM_API_TOKEN", api_token)
+    api_cert_file = os.environ.get("LITEIPAM_API_CERT_FILE", api_cert_file)
+    api_key_file = os.environ.get("LITEIPAM_API_KEY_FILE", api_key_file)
 
     return AppConfig(
         path=str(expanded),
@@ -44,6 +50,8 @@ def load_config(path: str | None) -> AppConfig:
         api_host=api_host,
         api_port=api_port,
         api_token=api_token,
+        api_cert_file=api_cert_file,
+        api_key_file=api_key_file,
     )
 
 

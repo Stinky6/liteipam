@@ -4,8 +4,10 @@ import base64
 import hmac
 import html
 import json
+import ssl
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
@@ -94,6 +96,15 @@ class ApiHandler(BaseHTTPRequestHandler):
             result = self.server.store.add_subnet(
                 self._required(body, "name"),
                 self._required(body, "cidr"),
+                body.get("description", ""),
+                body.get("actor", ""),
+            )
+            self._send(result, HTTPStatus.CREATED)
+        elif path == "/v1/subnets/next":
+            result = self.server.store.allocate_subnet(
+                self._required(body, "name"),
+                self._required(body, "parent_cidr"),
+                self._required_int(body, "prefix"),
                 body.get("description", ""),
                 body.get("actor", ""),
             )
@@ -306,6 +317,19 @@ class ApiHandler(BaseHTTPRequestHandler):
             raise IpamError(f"{key} is required")
         return value.strip()
 
+    def _required_int(self, body: dict[str, Any], key: str) -> int:
+        value = body.get(key)
+        if isinstance(value, bool):
+            raise IpamError(f"{key} must be an integer")
+        if isinstance(value, int):
+            return value
+        if isinstance(value, str) and value.strip():
+            try:
+                return int(value)
+            except ValueError as exc:
+                raise IpamError(f"{key} must be an integer") from exc
+        raise IpamError(f"{key} is required")
+
     def _one(self, query: dict[str, list[str]], key: str) -> str | None:
         values = query.get(key)
         if not values:
@@ -313,9 +337,23 @@ class ApiHandler(BaseHTTPRequestHandler):
         return values[0]
 
 
-def serve(store: IpamStore, host: str, port: int, token: str) -> None:
+def serve(store: IpamStore, host: str, port: int, token: str, cert_file: str = "", key_file: str = "") -> None:
     store.init()
     server = ApiServer((host, port), store, token)
+    if not cert_file or not key_file:
+        server.server_close()
+        raise IpamError("HTTPS requires both cert_file and key_file")
+    cert_path = Path(cert_file).expanduser()
+    key_path = Path(key_file).expanduser()
+    if not cert_path.exists():
+        server.server_close()
+        raise IpamError(f"TLS certificate file not found: {cert_path}")
+    if not key_path.exists():
+        server.server_close()
+        raise IpamError(f"TLS private key file not found: {key_path}")
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(str(cert_path), str(key_path))
+    server.socket = context.wrap_socket(server.socket, server_side=True)
     try:
         server.serve_forever()
     finally:
